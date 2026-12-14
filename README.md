@@ -44,16 +44,6 @@ Si le dossier choisi devient introuvable, l'agent attend son retour et la fenêt
 
 La variable d'environnement `LUDOLOG_DATA` remplace le dossier par défaut, pour tester sans toucher aux vraies données.
 
-## Publier une version
+## Licence
 
-1. Augmenter `<Version>` dans `Ludolog.csproj`.
-2. Ajouter une partie `## 0.2.0` à `CHANGELOG.md`, avec une ligne `- …` par nouveauté.
-3. Pousser sur `main`.
-
-GitHub Actions (`.github/workflows/deploy.yml`) compile l'installateur (.NET inclus), le signe et le met en ligne sur <https://needaname.fr/apps/ludolog/>. Un push sans nouveau numéro ne change rien sur le site.
-
-Secrets du dépôt : `SSH_HOST`, `SSH_USER`, `SSH_PRIVATE_KEY` et `LUDOLOG_SIGNING_KEY`.
-
-L'application n'installe que ce qui est signé avec la clé privée, gardée dans `%USERPROFILE%\.ludolog\cle-de-signature.pem` et dans le secret `LUDOLOG_SIGNING_KEY`. Si elle est perdue, les versions installées refuseront toute mise à jour. `assets/update-key.pem` est sa partie publique.
-
-Pour préparer une version sans la publier : `dotnet run --file tools/release.cs`, résultat dans `release/`. Pour tester sans toucher à la vraie installation : `--test 9.9.9 --out <dossier>` crée un installateur « LudologTest », et `LUDOLOG_UPDATE_URL` remplace l'adresse du site.
+Copyright (C) 2026 needaname. Ludolog est un logiciel libre, distribué sous [licence GPL version 3](LICENSE) (GPL-3.0-only), sans aucune garantie.
