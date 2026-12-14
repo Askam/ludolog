@@ -9,6 +9,7 @@ namespace Ludolog;
 ///   Ludolog.exe --background : l'agent (zone de notification), léger, toujours actif ;
 ///   Ludolog.exe --ui         : la fenêtre, dans un processus à part qui rend sa mémoire à la fermeture ;
 ///   Ludolog.exe --quit       : ferme les deux (utilisé par l'installateur) ;
+///   Ludolog.exe --enable-idle : active la détection d'inactivité (utilisé par l'installateur) ;
 ///   Ludolog.exe              : démarre l'agent si besoin, et ouvre la fenêtre.
 /// </summary>
 static class Program
@@ -17,6 +18,7 @@ static class Program
     static int Main(string[] args)
     {
         if (args.Contains("--quit")) return Quit.Run();
+        if (args.Contains("--enable-idle")) return EnableIdle();
         if (args.Contains("--ui")) { RunUi(); return 0; }
 
         using var mutex = new Mutex(true, Quit.AgentMutex, out bool first);
@@ -24,6 +26,17 @@ static class Program
         if (first) RunAgent();
         GC.KeepAlive(mutex);
         return 0;
+    }
+
+    static int EnableIdle()
+    {
+        try
+        {
+            Database.Initialize();
+            Database.DetectIdle = true;
+            return 0;
+        }
+        catch (Exception e) { Log.Error(e); return 1; } // données inaccessibles : l'option reste disponible dans les réglages
     }
 
     // Séparés de Main pour que l'agent ne charge jamais WPF, et que la fenêtre ne charge pas WinForms.

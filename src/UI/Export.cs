@@ -25,13 +25,14 @@ static class Export
         var culture = CultureInfo.CurrentCulture;
         string separator = culture.TextInfo.ListSeparator;
         var text = new StringBuilder();
-        Row("Jeu", "Date", "Début", "Fin", "Durée", "Durée (minutes)", "Note de la partie", "Note du jeu", "Favori");
+        Row("Jeu", "Date", "Début", "Fin", "Durée", "Durée (minutes)", "Note de la partie", "Note du jeu", "Favori", "Inactivité non comptée (minutes)");
         foreach (var s in new Library().Sessions)
         {
             long t = s.Seconds;
             Row(Safe(s.Game.Name), Iso(s.Start, "yyyy-MM-dd"), Iso(s.Start, "HH:mm"), s.Playing ? "en cours" : Iso(s.End, "HH:mm"),
                 $"{t / 3600:00}:{t / 60 % 60:00}:{t % 60:00}", (t / 60.0).ToString("0.0", culture),
-                s.Session.Rating?.ToString() ?? "", s.Game.Game.Rating?.ToString() ?? "", s.Game.Favorite ? "oui" : "non");
+                s.Session.Rating?.ToString() ?? "", s.Game.Game.Rating?.ToString() ?? "", s.Game.Favorite ? "oui" : "non",
+                (s.Session.IdleSeconds / 60.0).ToString("0.0", culture));
         }
         return text.ToString();
 
@@ -55,13 +56,14 @@ static class Export
                 parties = sessions[g.Id].Select(s => new
                 {
                     debut = new DateTimeOffset(s.StartUtc).ToLocalTime(), fin = s.Open ? (DateTimeOffset?)null : new DateTimeOffset(s.EndUtc).ToLocalTime(),
-                    secondes = s.Seconds, note = s.Rating
+                    secondes = s.Seconds, secondes_inactives = s.IdleSeconds, note = s.Rating
                 })
             }),
             logiciels_ecartes = Database.AskedApps().Where(a => a.NotGame).Select(a => new { nom = a.Name, chemin = a.Path }),
             reglages = new
             {
                 notif_lancement = Database.NotifyStart, notif_fin = Database.NotifyEnd, demander_si_inconnu = Database.AskUnknown,
+                detecter_inactivite = Database.DetectIdle, minutes_avant_inactivite = Database.IdleMinutes,
                 dossiers_de_jeux = Database.GameFolders
             }
         }, JsonStyle);

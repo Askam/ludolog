@@ -37,7 +37,10 @@ public sealed class SessionItem
     public DateTime End { get; }
     /// <summary>L'agent met les parties en cours à jour chaque minute ; au-delà, c'est une session interrompue.</summary>
     public bool Playing => Session.Open && DateTime.UtcNow - Session.EndUtc < TimeSpan.FromMinutes(2);
-    public long Seconds => Session.Seconds + (Playing ? Math.Max(0, (long)(DateTime.UtcNow - Session.EndUtc).TotalSeconds) : 0);
+    public long Seconds => Session.Seconds + (Playing && !Session.Paused ? Math.Max(0, (long)(DateTime.UtcNow - Session.EndUtc).TotalSeconds) : 0);
+    public string IdleText => "+ " + Format.Duration(Session.IdleSeconds);
+    public string IdleTip => $"{Format.Duration(Session.IdleSeconds)} d'inactivité non comptées. Cliquer pour les ajouter au temps de jeu.";
+    public Visibility IdleVisibility => Session.IdleSeconds >= 60 && !Session.Open ? Visibility.Visible : Visibility.Collapsed;
     public int Rating => Session.Rating ?? 0;
     public string TimeText => Format.Duration(Seconds);
     public string HoursText => $"{Start:HH:mm} – {(Playing ? "en cours" : End.ToString("HH:mm"))}";

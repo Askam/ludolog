@@ -81,7 +81,7 @@ public partial class MainWindow : Window
         PlayingPanel.Visibility = s != null ? Visibility.Visible : Visibility.Collapsed;
         if (s == null) { _clock.Stop(); return; }
         PlayingName.Text = s.Game.Name;
-        PlayingTime.Text = s.TimeText;
+        PlayingTime.Text = s.TimeText + (s.Session.Paused ? ", en pause" : "");
         _clock.Start();
     }
 
@@ -265,6 +265,12 @@ public partial class MainWindow : Window
         if (bar.DataContext is SessionItem s) Change(() => Database.RateSession(s.Session.Id, s.Session.GameId, stars));
     }
 
+    void CountIdle(object sender, RoutedEventArgs e)
+    {
+        var s = (SessionItem)((Button)sender).Tag;
+        Change(() => Database.CountIdle(s.Session.Id));
+    }
+
     void DeleteSession(object sender, RoutedEventArgs e)
     {
         var s = (SessionItem)((Button)sender).Tag;
@@ -289,6 +295,11 @@ public partial class MainWindow : Window
         OptStart.IsChecked = Database.NotifyStart;
         OptEnd.IsChecked = Database.NotifyEnd;
         OptAsk.IsChecked = Database.AskUnknown;
+        OptIdle.IsChecked = Database.DetectIdle;
+        IdleDelayPanel.IsEnabled = OptIdle.IsChecked == true;
+        int minutes = Database.IdleMinutes;
+        OptIdleMinutes.ItemsSource = new[] { 2, 5, 10, 15 }.Union([minutes]).Order().ToList();
+        OptIdleMinutes.SelectedItem = minutes;
         OptUpdates.IsChecked = Database.AutoCheckUpdates;
         FolderList.ItemsSource = Database.GameFolders;
         var excluded = _library.Ignored.Select(g => new Excluded(g.Name, g.ExePath, g, null))
@@ -307,9 +318,16 @@ public partial class MainWindow : Window
             if (sender == OptAutostart) Autostart.Enabled = on;
             else if (sender == OptStart) Database.NotifyStart = on;
             else if (sender == OptEnd) Database.NotifyEnd = on;
+            else if (sender == OptIdle) Database.DetectIdle = on;
             else if (sender == OptUpdates) Database.AutoCheckUpdates = on;
             else Database.AskUnknown = on;
         });
+    }
+
+    void IdleMinutesChanged(object sender, SelectionChangedEventArgs e)
+    {
+        // Déclenché aussi quand ShowSettings remplit la liste.
+        if (OptIdleMinutes.SelectedItem is int m && m != Database.IdleMinutes) Change(() => Database.IdleMinutes = m);
     }
 
     void AddFolder(object sender, RoutedEventArgs e)

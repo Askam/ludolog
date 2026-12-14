@@ -13,7 +13,7 @@
     <ApplicationIcon>assets\ludolog.ico</ApplicationIcon>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <SatelliteResourceLanguages>fr</SatelliteResourceLanguages>
-    <Version>0.1.0</Version>
+    <Version>0.2.0</Version>
     <Company>needaname</Company>
     <Copyright>Copyright (C) 2026 needaname, GPL-3.0-only</Copyright>
     <!-- WPF0001 : ThemeMode est marqué expérimental ; WFO0003 : le DPI est réglé dans le manifeste, partagé avec WPF -->

@@ -35,6 +35,7 @@ Name: "fr"; MessagesFile: "compiler:Languages\French.isl"
 [Tasks]
 Name: "autostart"; Description: "Démarrer {#AppName} avec Windows (recommandé, pour ne manquer aucune partie)"; Check: not IsUpgrade
 Name: "desktop"; Description: "Créer un raccourci sur le Bureau"; Flags: unchecked; Check: not IsUpgrade
+Name: "idle"; Description: "Détecter l'inactivité : ne pas compter le temps où un jeu reste ouvert sans que tu y joues"; Flags: unchecked; Check: not IsUpgrade
 
 [InstallDelete]
 ; Les fichiers d'une ancienne version devenus inutiles ne doivent pas rester.
@@ -56,6 +57,8 @@ Root: HKCU; Subkey: "{#RunKey}"; ValueType: none; ValueName: "{#AppName}"; Flags
 [Run]
 ; Ferme un Ludolog lancé depuis un autre dossier, qui empêcherait celui-ci de démarrer.
 Filename: "{app}\Ludolog.exe"; Parameters: "--quit"; StatusMsg: "Fermeture de l'ancienne version…"
+; Case décochée : on ne touche à rien, l'option a pu être activée lors d'une installation précédente.
+Filename: "{app}\Ludolog.exe"; Parameters: "--enable-idle"; Tasks: idle
 Filename: "{app}\Ludolog.exe"; Description: "Ouvrir {#AppName}"; Flags: nowait postinstall skipifsilent
 Filename: "{app}\Ludolog.exe"; Flags: nowait skipifnotsilent
 

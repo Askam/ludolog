@@ -14,7 +14,7 @@ namespace Ludolog.Agent;
 /// </summary>
 sealed class Toast : Form
 {
-    enum Kind { Start, End, Question }
+    enum Kind { Start, End, Question, Idle }
 
     static readonly List<Toast> Visibles = [];
     static readonly Color Back = Color.FromArgb(0x1C, 0x1E, 0x26), Ink = Color.FromArgb(0xEC, 0xED, 0xF2),
@@ -33,6 +33,8 @@ sealed class Toast : Form
     string _subtitle;
     int _remaining, _hover, _answer;
     bool _closing, _hoverClose;
+    bool _waiting; // reste affichée jusqu'au retour du joueur
+    bool _background, _returned;
 
     public static void ShowStart(Game g, nint window) =>
         new Toast(Kind.Start, g.Name, "Jeu lancé", g.ExePath, 2500, window, 0, null, null).Show();
@@ -43,6 +45,30 @@ sealed class Toast : Form
     /// <summary>answer reçoit null si la notification disparaît sans réponse.</summary>
     public static void ShowQuestion(string name, string exePath, nint window, Action<bool?> answer) =>
         new Toast(Kind.Question, name, "Logiciel inconnu, est-ce un jeu ?", exePath, 15000, window, 0, i => answer(i == 1), () => answer(null)).Show();
+
+    /// <summary>
+    /// Affichée pendant toute l'inactivité, puis quelques secondes au retour (ShowReturn).
+    /// Si le jeu est en arrière-plan, elle ne reste pas devant ce que fait le joueur.
+    /// </summary>
+    public static Toast ShowIdle(Game g, nint window, bool background, Action count)
+    {
+        var t = new Toast(Kind.Idle, g.Name, background ? "Jeu en arrière-plan, temps en pause" : "Inactivité détectée, temps en pause",
+            g.ExePath, 10_000, window, 0, _ => count(), null) { _waiting = !background, _background = background };
+        t.Show();
+        return t;
+    }
+
+    public void ShowReturn(long seconds)
+    {
+        _waiting = false;
+        _returned = true;
+        _timer.Start();
+        if (_answer != 0) return;
+        _closing = false;
+        _remaining = 10_000;
+        _subtitle = $"{Format.Duration(seconds)} {(_background ? "en arrière-plan" : "d'inactivité")} non comptées";
+        Invalidate();
+    }
 
     Toast(Kind kind, string title, string subtitle, string exePath, int milliseconds, nint window, int selected, Action<int>? choose, Action? dismissed)
     {
@@ -110,6 +136,7 @@ sealed class Toast : Form
         {
             if (Opacity < 1) { Opacity = Math.Min(1, Opacity + 0.2); return; }
             _timer.Interval = 100;
+            if (_waiting) { _timer.Stop(); return; } // rien à animer pendant l'absence
             if (Bounds.Contains(MousePosition) && _answer == 0) return;
             if ((_remaining -= _timer.Interval) <= 0) { _closing = true; _timer.Interval = 30; }
         }
@@ -117,10 +144,10 @@ sealed class Toast : Form
         else Close();
     }
 
-    int ChoiceCount => _kind switch { Kind.End => 5, Kind.Question => 2, _ => 0 };
+    int ChoiceCount => _kind switch { Kind.End => 5, Kind.Question => 2, Kind.Idle => 1, _ => 0 };
     Rectangle ChoiceRect(int i) => _kind == Kind.End
         ? new(S(14 + (i - 1) * 34), S(60), S(34), S(34))
-        : new(S(16 + (i - 1) * 148), S(62), S(140), S(30));
+        : new(S(16 + (i - 1) * 148), S(62), S(_kind == Kind.Idle ? 288 : 140), S(30));
     Rectangle CloseRect => new(Width - S(30), S(6), S(24), S(24));
 
     int ChoiceAt(Point p)
@@ -151,7 +178,7 @@ sealed class Toast : Form
         try
         {
             _choose!(i);
-            _subtitle = _kind == Kind.End ? "Note enregistrée, merci !" : i == 1 ? "C'est noté, je suis ce jeu." : "C'est noté, je ne demanderai plus.";
+            _subtitle = _kind == Kind.End ? "Note enregistrée, merci !" : _kind == Kind.Idle ? "C'est noté, ce temps est compté." : i == 1 ? "C'est noté, je suis ce jeu." : "C'est noté, je ne demanderai plus.";
         }
         catch (Exception x)
         {
@@ -196,16 +223,17 @@ sealed class Toast : Form
                 g.FillPolygon(brush, Star(r.X + r.Width / 2f, r.Y + r.Height / 2f, (i == _hover ? 13.5f : 12) * _scale));
             }
         }
-        else if (_kind == Kind.Question)
+        else if (_kind is Kind.Question or Kind.Idle)
         {
-            for (int i = 1; i <= 2; i++)
+            for (int i = 1; i <= ChoiceCount; i++)
             {
                 if (_answer != 0 && _answer != i) continue;
                 var r = ChoiceRect(i);
                 using var path = Rounded(r, S(6));
                 using var brush = new SolidBrush(i == _hover || i == _answer ? Accent : Button);
                 g.FillPath(brush, path);
-                TextRenderer.DrawText(g, i == 1 ? "Oui" : "Non", _textFont, r, Ink,
+                string label = _kind == Kind.Idle ? _background ? "Compter ce temps" : _returned ? "Je n'étais pas inactif" : "Je ne suis pas inactif" : i == 1 ? "Oui" : "Non";
+                TextRenderer.DrawText(g, label, _textFont, r, Ink,
                     TextFormatFlags.HorizontalCenter | TextFormatFlags.VerticalCenter | TextFormatFlags.SingleLine);
             }
         }

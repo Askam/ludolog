@@ -7,7 +7,8 @@ namespace Ludolog.Agent;
 
 /// <summary>
 /// Suit les parties. Tout est événementiel : Windows signale les changements de fenêtre active et la fin des
-/// processus. Un minuteur ne tourne que pendant une partie, pour sauvegarder la durée chaque minute.
+/// processus. Un minuteur ne tourne que pendant une partie, pour sauvegarder la durée chaque minute
+/// (et IdleMonitor, si la détection d'inactivité est activée).
 /// Toutes les méthodes s'exécutent sur le fil principal de l'agent.
 /// </summary>
 sealed class SessionTracker : IDisposable
@@ -22,11 +23,16 @@ sealed class SessionTracker : IDisposable
         public long SessionId;
         public DateTime StartUtc, EndUtc;
         public double BaseSeconds, ClockStart;
-        public long FinalSeconds;
+        public long FinalSeconds, FinalIdle;
+        /// <summary>Inactivité des pauses terminées, durée de la dernière, et début de celle en cours.</summary>
+        public double Idle, LastPause;
+        public double? PauseStart;
         public nint Window;
         public readonly Dictionary<int, Watched> Processes = [];
         public Timer? Grace;
-        public long Seconds => Grace != null ? FinalSeconds : (long)(BaseSeconds + Native.AwakeSeconds() - ClockStart);
+        double LiveIdle => Idle + (PauseStart is { } p ? Native.AwakeSeconds() - p : 0);
+        public long IdleSeconds => Grace != null ? FinalIdle : (long)LiveIdle;
+        public long Seconds => Grace != null ? FinalSeconds : (long)(BaseSeconds + Native.AwakeSeconds() - ClockStart - LiveIdle);
     }
     sealed class Watched
     {
@@ -44,6 +50,7 @@ sealed class SessionTracker : IDisposable
     readonly HashSet<string> _askedNow = [];
     readonly Timer _save = new() { Interval = 60_000 };
     readonly Timer _poll = new() { Interval = 5_000 };
+    readonly IdleMonitor _idle;
     GameClassifier _classifier = null!;
     List<Session> _orphans;
     bool _disposed;
@@ -51,6 +58,8 @@ sealed class SessionTracker : IDisposable
     public event Action<Game, nint>? Started;
     public event Action<Game, long, long, nint>? Ended; // jeu, session, secondes, fenêtre
     public event Action<UnknownApp>? UnknownLaunched;
+    public event Action<Game, nint, bool>? IdleStarted; // vrai si le jeu est en arrière-plan
+    public event Action<long>? IdleEnded; // secondes non comptées ; 0 si la partie est finie
 
     public record UnknownApp(string Key, string Name, string Path, int Pid, nint Window);
 
@@ -61,12 +70,19 @@ sealed class SessionTracker : IDisposable
         _main = SynchronizationContext.Current!;
         _save.Tick += (_, _) => Guard(Save);
         _poll.Tick += (_, _) => Guard(PollUnwaitable);
+        _idle = new IdleMonitor(() =>
+        {
+            Native.GetWindowThreadProcessId(Native.GetForegroundWindow(), out int pid);
+            return IsTracked(pid);
+        });
+        _idle.Left += OnIdle;
+        _idle.Back += OnBack;
         _orphans = Database.OpenSessions();
         ReloadKnownGames();
 
         // Parties déjà en cours, y compris celles d'avant un redémarrage de l'agent
         foreach (var (hwnd, pid) in Native.VisibleWindows()) Guard(() => Inspect(hwnd, pid, false));
-        foreach (var s in _orphans) Close(s.Id, s.GameId, s.EndUtc, s.Seconds);
+        foreach (var s in _orphans) Close(s.Id, s.GameId, s.EndUtc, s.Seconds, s.IdleSeconds);
         _orphans = [];
         _notGames.Clear();
 
@@ -75,6 +91,7 @@ sealed class SessionTracker : IDisposable
         {
             Native.GetWindowThreadProcessId(hwnd, out int pid);
             Inspect(hwnd, pid, true);
+            _idle.WindowChanged();
         });
         _hook = Native.SetWinEventHook(EVENT_SYSTEM_FOREGROUND, EVENT_SYSTEM_FOREGROUND, 0, _callback, 0, 0, WINEVENT_SKIPOWNPROCESS);
         if (_hook == 0) throw new InvalidOperationException("Impossible de s'abonner aux changements de fenêtre.");
@@ -93,6 +110,58 @@ sealed class SessionTracker : IDisposable
             if (g is null or { Ignored: true }) Abandon(r);
             else r.Game = g;
         }
+        UpdateIdleMonitor();
+    }
+
+    /// <summary>Surveille l'activité si l'option est activée et qu'un jeu tourne.</summary>
+    public void UpdateIdleMonitor()
+    {
+        if (_running.Count > 0 && Database.DetectIdle) _idle.Start(Database.IdleMinutes * 60);
+        else _idle.Stop();
+    }
+
+    void OnIdle(double since, bool background)
+    {
+        Running? shown = null;
+        foreach (var r in _running.Values.Where(r => r.Grace == null))
+        {
+            r.PauseStart = Math.Max(since, r.ClockStart);
+            shown = r;
+        }
+        if (shown == null) return;
+        IdleStarted?.Invoke(shown.Game, shown.Window, background);
+        Save();
+        Signals.Post(Signals.DataChanged);
+    }
+
+    void OnBack()
+    {
+        double longest = 0;
+        foreach (var r in _running.Values)
+        {
+            if (r.PauseStart is not { } start) continue;
+            r.LastPause = Native.AwakeSeconds() - start;
+            r.Idle += r.LastPause;
+            r.PauseStart = null;
+            if (r.Grace == null) longest = Math.Max(longest, r.LastPause);
+        }
+        IdleEnded?.Invoke((long)longest);
+        if (longest == 0) return;
+        Save();
+        Signals.Post(Signals.DataChanged);
+    }
+
+    /// <summary>Le joueur dit qu'il n'était pas inactif : la dernière pause est rendue au temps de jeu.</summary>
+    public void CountLastPause()
+    {
+        _idle.MarkActive();
+        foreach (var r in _running.Values.Where(r => r.Grace == null))
+        {
+            r.Idle -= r.LastPause;
+            r.LastPause = 0;
+        }
+        Save();
+        Signals.Post(Signals.DataChanged);
     }
 
     /// <summary>Programmes ouverts qui ne sont pas reconnus comme des jeux.</summary>
@@ -186,6 +255,8 @@ sealed class SessionTracker : IDisposable
             catch { Native.CloseHandle(handle); throw; }
             _running[id.Key] = run;
             _save.Start();
+            if (_idle.Idle) run.PauseStart = run.ClockStart;
+            UpdateIdleMonitor();
         }
         else
         {
@@ -217,7 +288,9 @@ sealed class SessionTracker : IDisposable
             _orphans.Remove(o);
             run.SessionId = o.Id;
             run.StartUtc = o.StartUtc;
-            run.BaseSeconds = o.Seconds + Math.Max(0, (now - o.EndUtc).TotalSeconds);
+            double gap = Math.Max(0, (now - o.EndUtc).TotalSeconds);
+            run.Idle = o.IdleSeconds + (o.Paused ? gap : 0);
+            run.BaseSeconds = o.Seconds + o.IdleSeconds + gap;
             return run;
         }
         run.StartUtc = processStart < now ? processStart : now;
@@ -237,6 +310,7 @@ sealed class SessionTracker : IDisposable
 
         run.EndUtc = DateTime.UtcNow;
         run.FinalSeconds = run.Seconds;
+        run.FinalIdle = run.IdleSeconds;
         // Beaucoup de jeux démarrent par un petit programme qui lance le vrai : on attend un éventuel relais.
         run.Grace = new Timer { Interval = run.FinalSeconds < MinSessionSeconds ? 30_000 : 4_000 };
         run.Grace.Tick += (_, _) => Guard(() => Finish(run));
@@ -247,18 +321,18 @@ sealed class SessionTracker : IDisposable
     {
         run.Grace?.Dispose(); // Grace reste non nul : la durée est figée
         Remove(run);
-        bool kept = Close(run.SessionId, run.Game.Id, run.EndUtc, run.FinalSeconds);
+        bool kept = Close(run.SessionId, run.Game.Id, run.EndUtc, run.FinalSeconds, run.FinalIdle);
         Signals.Post(Signals.DataChanged);
         if (kept) Ended?.Invoke(run.Game, run.SessionId, run.FinalSeconds, run.Window);
         GC.Collect(2, GCCollectionMode.Aggressive, true, true);
     }
 
     /// <summary>Termine une session ; celles de moins d'une minute (lancement raté, mauvaise manip) sont oubliées.</summary>
-    static bool Close(long sessionId, long gameId, DateTime endUtc, long seconds)
+    static bool Close(long sessionId, long gameId, DateTime endUtc, long seconds, long idleSeconds)
     {
-        if (seconds >= MinSessionSeconds)
+        if (seconds + idleSeconds >= MinSessionSeconds)
         {
-            Database.UpdateSession(sessionId, endUtc, seconds, false);
+            Database.UpdateSession(sessionId, endUtc, seconds, idleSeconds, false);
             return true;
         }
         Database.DeleteSession(sessionId);
@@ -269,18 +343,18 @@ sealed class SessionTracker : IDisposable
     /// <summary>L'utilisateur a ignoré le jeu en cours de partie : le temps déjà joué est conservé.</summary>
     void Abandon(Running run)
     {
-        long seconds = run.Seconds;
+        long seconds = run.Seconds, idle = run.IdleSeconds;
         run.Grace?.Dispose();
         foreach (var w in run.Processes.Values) Release(w);
         run.Processes.Clear();
         Remove(run);
-        Close(run.SessionId, run.Game.Id, DateTime.UtcNow, seconds);
+        Close(run.SessionId, run.Game.Id, DateTime.UtcNow, seconds, idle);
     }
 
     void Remove(Running run)
     {
         _running.Remove(run.Game.Key);
-        if (_running.Count == 0) { _save.Stop(); _poll.Stop(); }
+        if (_running.Count == 0) { _save.Stop(); _poll.Stop(); _idle.Stop(); }
     }
 
     static void Release(Watched w)
@@ -301,7 +375,7 @@ sealed class SessionTracker : IDisposable
     public void Save()
     {
         foreach (var r in _running.Values)
-            Database.UpdateSession(r.SessionId, r.Grace == null ? DateTime.UtcNow : r.EndUtc, r.Seconds, true);
+            Database.UpdateSession(r.SessionId, r.Grace == null ? DateTime.UtcNow : r.EndUtc, r.Seconds, r.IdleSeconds, true, r.PauseStart != null);
     }
 
     public void Dispose()
@@ -310,6 +384,7 @@ sealed class SessionTracker : IDisposable
         _disposed = true;
         Native.UnhookWinEvent(_hook);
         Guard(Save); // sessions laissées ouvertes : reprises ou clôturées au prochain démarrage
+        _idle.Dispose();
         _save.Dispose();
         _poll.Dispose();
     }

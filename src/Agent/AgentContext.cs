@@ -11,6 +11,8 @@ sealed class AgentContext : ApplicationContext
     readonly NotifyIcon _tray;
     readonly SessionTracker _tracker;
     readonly SignalWindow _signals;
+    Toast? _idleToast;
+    Action? _showIdle; // réaffiche la notification d'inactivité si elle a disparu
 
     public static void Run()
     {
@@ -31,6 +33,28 @@ sealed class AgentContext : ApplicationContext
         _tracker.Started += OnStarted;
         _tracker.Ended += OnEnded;
         _tracker.UnknownLaunched += app => Toast.ShowQuestion(app.Name, app.Path, app.Window, answer => _tracker.Answer(app, answer));
+        _tracker.IdleStarted += (game, window, background) =>
+        {
+            _idleToast?.Close();
+            Show();
+            _showIdle = background ? Show : null;
+
+            void Show()
+            {
+                var toast = _idleToast = Toast.ShowIdle(game, window, background, _tracker.CountLastPause);
+                toast.FormClosed += (_, _) => { if (_idleToast == toast) _idleToast = null; };
+            }
+        };
+        _tracker.IdleEnded += seconds =>
+        {
+            if (seconds == 0) _idleToast?.Close();
+            else
+            {
+                if (_idleToast == null) _showIdle?.Invoke();
+                _idleToast?.ShowReturn(seconds);
+            }
+            _showIdle = null;
+        };
         _signals = new SignalWindow(this);
         var ui = SynchronizationContext.Current!;
         Quit.Listen(() => ui.Post(_ => ExitThread(), null));
@@ -66,6 +90,7 @@ sealed class AgentContext : ApplicationContext
         Toggle("Notification au lancement", Database.NotifyStart, v => Database.NotifyStart = v);
         Toggle("Notification de fin de partie", Database.NotifyEnd, v => Database.NotifyEnd = v);
         Toggle("Demander pour les logiciels inconnus", Database.AskUnknown, v => Database.AskUnknown = v);
+        Toggle("Détecter l'inactivité", Database.DetectIdle, v => { Database.DetectIdle = v; _tracker.UpdateIdleMonitor(); });
         menu.Items.Add(new ToolStripSeparator());
         menu.Items.Add("Quitter", null, (_, _) => ExitThread());
 
@@ -79,8 +104,9 @@ sealed class AgentContext : ApplicationContext
         if (Database.NotifyStart) Toast.ShowStart(game, window);
     }
 
-    static void OnEnded(Game game, long sessionId, long seconds, nint window)
+    void OnEnded(Game game, long sessionId, long seconds, nint window)
     {
+        _idleToast?.Close();
         if (!Database.NotifyEnd) return;
         Toast.ShowEnd(game, seconds, window, stars =>
         {

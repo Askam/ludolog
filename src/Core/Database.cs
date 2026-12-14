@@ -18,9 +18,11 @@ class Game
 class Session
 {
     public long Id, GameId, Seconds;
+    /// <summary>Inactivité, non comprise dans Seconds.</summary>
+    public long IdleSeconds;
     public DateTime StartUtc, EndUtc;
     public int? Rating;
-    public bool Open;
+    public bool Open, Paused;
 }
 
 /// <summary>Logiciel pour lequel on a demandé « est-ce un jeu ? ».</summary>
@@ -148,7 +150,18 @@ static class Database
                 not_game INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
             """);
+        AddColumn("sessions", "idle_seconds", "INTEGER NOT NULL DEFAULT 0");
+        AddColumn("sessions", "paused", "INTEGER NOT NULL DEFAULT 0");
     }
+
+    /// <summary>Complète une base créée par une version précédente.</summary>
+    static void AddColumn(string table, string column, string type) => Run("SELECT COUNT(*) FROM pragma_table_info($t) WHERE name=$c", cmd =>
+    {
+        if ((long)cmd.ExecuteScalar()! > 0) return 0;
+        cmd.Parameters.Clear();
+        cmd.CommandText = $"ALTER TABLE {table} ADD COLUMN {column} {type}";
+        return cmd.ExecuteNonQuery();
+    }, [("$t", table), ("$c", column)]);
 
     static long Unix(DateTime utc) => new DateTimeOffset(utc).ToUnixTimeSeconds();
     static DateTime FromUnix(long s) => DateTimeOffset.FromUnixTimeSeconds(s).UtcDateTime;
@@ -200,9 +213,10 @@ static class Database
     static Session MapSession(SqliteDataReader r) => new()
     {
         Id = r.GetInt64(0), GameId = r.GetInt64(1), StartUtc = FromUnix(r.GetInt64(2)), EndUtc = FromUnix(r.GetInt64(3)),
-        Seconds = r.GetInt64(4), Rating = r.IsDBNull(5) ? null : r.GetInt32(5), Open = r.GetBoolean(6)
+        Seconds = r.GetInt64(4), Rating = r.IsDBNull(5) ? null : r.GetInt32(5), Open = r.GetBoolean(6),
+        IdleSeconds = r.GetInt64(7), Paused = r.GetBoolean(8)
     };
-    const string SessionColumns = "SELECT id,game_id,start_utc,end_utc,seconds,rating,open FROM sessions ";
+    const string SessionColumns = "SELECT id,game_id,start_utc,end_utc,seconds,rating,open,idle_seconds,paused FROM sessions ";
 
     public static List<Session> Sessions() => Query(SessionColumns + "ORDER BY start_utc DESC", MapSession);
     public static List<Session> OpenSessions() => Query(SessionColumns + "WHERE open=1", MapSession);
@@ -211,9 +225,12 @@ static class Database
         INSERT INTO sessions(game_id,start_utc,end_utc,seconds,open) VALUES($g,$s,$e,$d,1) RETURNING id
         """, ("$g", gameId), ("$s", Unix(startUtc)), ("$e", Unix(DateTime.UtcNow)), ("$d", seconds))!;
 
-    public static void UpdateSession(long id, DateTime endUtc, long seconds, bool open) => Exec(
-        "UPDATE sessions SET end_utc=$e,seconds=$d,open=$o WHERE id=$i",
-        ("$e", Unix(endUtc)), ("$d", seconds), ("$o", open), ("$i", id));
+    public static void UpdateSession(long id, DateTime endUtc, long seconds, long idleSeconds, bool open, bool paused = false) => Exec(
+        "UPDATE sessions SET end_utc=$e,seconds=$d,idle_seconds=$n,open=$o,paused=$p WHERE id=$i",
+        ("$e", Unix(endUtc)), ("$d", seconds), ("$n", idleSeconds), ("$o", open), ("$p", paused), ("$i", id));
+
+    /// <summary>Compte comme du temps de jeu l'inactivité d'une partie terminée.</summary>
+    public static void CountIdle(long id) => Exec("UPDATE sessions SET seconds=seconds+idle_seconds,idle_seconds=0 WHERE id=$i AND open=0", ("$i", id));
 
     public static void DeleteSession(long id) => Exec("DELETE FROM sessions WHERE id=$i", ("$i", id));
 
@@ -250,6 +267,14 @@ static class Database
     public static bool NotifyStart { get => Get("notify_start") != "0"; set => Set("notify_start", value ? "1" : "0"); }
     public static bool NotifyEnd { get => Get("notify_end") != "0"; set => Set("notify_end", value ? "1" : "0"); }
     public static bool AskUnknown { get => Get("ask_unknown") != "0"; set => Set("ask_unknown", value ? "1" : "0"); }
+
+    public static bool DetectIdle { get => Get("detect_idle") == "1"; set => Set("detect_idle", value ? "1" : "0"); }
+    /// <summary>Minutes sans action avant de ne plus compter le temps.</summary>
+    public static int IdleMinutes
+    {
+        get => int.TryParse(Get("idle_minutes"), out int m) && m > 0 ? m : 5;
+        set => Set("idle_minutes", value.ToString());
+    }
 
     public static bool AutoCheckUpdates { get => Get("check_updates") != "0"; set => Set("check_updates", value ? "1" : "0"); }
     public static DateTime LastUpdateCheck

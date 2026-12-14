@@ -11,6 +11,7 @@ static unsafe class Native
     public delegate bool EnumWindowsProc(nint hwnd, nint lParam);
 
     [DllImport("user32")] public static extern nint SetWinEventHook(uint min, uint max, nint mod, WinEventProc proc, uint pid, uint tid, uint flags);
+    [DllImport("user32")] public static extern nint GetForegroundWindow();
     [DllImport("user32")] public static extern bool UnhookWinEvent(nint hook);
     [DllImport("user32")] public static extern uint GetWindowThreadProcessId(nint hwnd, out int pid);
     [DllImport("user32")] static extern bool EnumWindows(EnumWindowsProc proc, nint lParam);
@@ -33,6 +34,31 @@ static unsafe class Native
     [DllImport("ntdll")] static extern int NtQueryInformationProcess(nint h, int cls, void* info, int len, out int ret);
     [DllImport("shell32", CharSet = CharSet.Unicode)] static extern char** CommandLineToArgvW(string cmd, out int argc);
     [DllImport("kernel32")] static extern nint LocalFree(nint p);
+
+    [StructLayout(LayoutKind.Sequential)]
+    public struct RawInputDevice { public ushort Page, Usage; public uint Flags; public nint Window; }
+    [StructLayout(LayoutKind.Sequential)]
+    struct LastInput { public uint Size, Tick; }
+
+    [DllImport("user32")] static extern bool GetLastInputInfo(ref LastInput info);
+    [DllImport("kernel32")] public static extern uint GetTickCount();
+    [DllImport("user32", SetLastError = true)] public static extern bool RegisterRawInputDevices(RawInputDevice* devices, uint count, uint size);
+    [DllImport("user32")] public static extern uint GetRawInputData(nint input, uint command, void* data, ref uint size, uint headerSize);
+    [DllImport("user32")] public static extern uint GetRawInputDeviceInfoW(nint device, uint command, void* data, ref uint size);
+
+    public const int HidSuccess = 0x00110000;
+    [DllImport("hid")] public static extern int HidP_GetCaps(void* description, ushort* caps);
+    [DllImport("hid")] public static extern int HidP_GetButtonCaps(int type, void* caps, ref ushort count, void* description);
+    [DllImport("hid")] public static extern int HidP_GetValueCaps(int type, void* caps, ref ushort count, void* description);
+    [DllImport("hid")] public static extern int HidP_GetData(int type, void* data, ref uint count, void* description, void* report, uint length);
+
+    /// <summary>Heure (GetTickCount) de la dernière action au clavier ou à la souris, tous programmes confondus.</summary>
+    public static uint LastInputTick()
+    {
+        var info = new LastInput { Size = 8 };
+        GetLastInputInfo(ref info);
+        return info.Tick;
+    }
 
     /// <summary>Secondes écoulées depuis le démarrage, hors mise en veille du PC.</summary>
     public static double AwakeSeconds()

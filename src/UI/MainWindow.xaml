@@ -282,7 +282,11 @@
                 <ColumnDefinition Width="30"/><ColumnDefinition/><ColumnDefinition Width="130"/><ColumnDefinition Width="90"/><ColumnDefinition Width="110"/><ColumnDefinition Width="Auto"/>
               </Grid.ColumnDefinitions>
               <ContentControl Content="{Binding Game}" ContentTemplate="{StaticResource Art}" Width="30" Height="40" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-              <TextBlock Grid.Column="1" Text="{Binding Game.Name}" VerticalAlignment="Center" Margin="12,0" TextTrimming="CharacterEllipsis"/>
+              <DockPanel Grid.Column="1" Margin="12,0">
+                <Button DockPanel.Dock="Right" Content="{Binding IdleText}" ToolTip="{Binding IdleTip}" Visibility="{Binding IdleVisibility}" FontSize="12" Click="CountIdle" Tag="{Binding}"
+                        VerticalAlignment="Center" Margin="8,0,0,0" AutomationProperties.Name="{Binding IdleTip}"/>
+                <TextBlock Text="{Binding Game.Name}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+              </DockPanel>
               <TextBlock Grid.Column="2" Text="{Binding HoursText}" Style="{StaticResource Dim}" VerticalAlignment="Center"/>
               <TextBlock Grid.Column="3" Text="{Binding TimeText}" VerticalAlignment="Center"/>
               <ui:StarBar Grid.Column="4" Value="{Binding Rating, Mode=OneWay}" StarSize="16" VerticalAlignment="Center" HorizontalAlignment="Left" Loaded="HookSessionStars"/>
@@ -301,6 +305,16 @@
         <CheckBox x:Name="OptStart" Content="Afficher une notification quand un jeu se lance" Click="SettingClicked"/>
         <CheckBox x:Name="OptEnd" Content="Afficher le temps de jeu et proposer une note en fin de partie" Click="SettingClicked"/>
         <CheckBox x:Name="OptAsk" Content="Demander si un logiciel inconnu est un jeu" Click="SettingClicked"/>
+
+        <TextBlock Text="Inactivité" Style="{StaticResource H2}" Margin="0,28,0,4"/>
+        <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,0,0,10"
+                   Text="Quand tu laisses un jeu ouvert sans y toucher, ou pour utiliser un autre logiciel, le temps n'est plus compté. Ludolog sait seulement quand tu as agi, pas ce que tu tapes."/>
+        <CheckBox x:Name="OptIdle" Content="Détecter l'inactivité pendant une partie" Click="SettingClicked"/>
+        <StackPanel x:Name="IdleDelayPanel" Orientation="Horizontal" Margin="0,8,0,0">
+          <TextBlock Text="Après" VerticalAlignment="Center" Margin="0,0,10,0"/>
+          <ComboBox x:Name="OptIdleMinutes" ItemStringFormat="{}{0} min" SelectionChanged="IdleMinutesChanged" AutomationProperties.Name="Délai avant inactivité"/>
+          <TextBlock Text="sans toucher au jeu" VerticalAlignment="Center" Margin="10,0,0,0"/>
+        </StackPanel>
 
         <TextBlock Text="Dossiers de jeux" Style="{StaticResource H2}" Margin="0,28,0,4"/>
         <TextBlock Style="{StaticResource Dim}" TextWrapping="Wrap" Margin="0,0,0,10"
