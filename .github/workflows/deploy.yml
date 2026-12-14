@@ -1,0 +1,142 @@
+name: Deploy Ludolog to needaname.fr
+
+# Installateur, page et version.json → /var/www/needaname/apps/ludolog/   (https://needaname.fr/apps/ludolog/)
+#
+# Une livraison part quand <Version> (Ludolog.csproj) dépasse la version en ligne.
+# Les autres push ne changent rien sur le site.
+#
+# Secrets : SSH_HOST, SSH_USER, SSH_PRIVATE_KEY (les mêmes que pour needaname.fr)
+#           LUDOLOG_SIGNING_KEY (contenu de cle-de-signature.pem)
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deploy-ludolog
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.compare.outputs.version }}
+      publish: ${{ steps.compare.outputs.publish }}
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Compare with the online version
+        id: compare
+        run: |
+          version=$(grep -oP '(?<=<Version>)[^<]+' Ludolog.csproj)
+          code=$(curl -sS -o live.json -w '%{http_code}' https://needaname.fr/apps/ludolog/version.json)
+          case "$code" in
+            200) live=$(jq -er .version live.json) ;;
+            404) live=0.0.0 ;;
+            *) echo "::error::Le site répond $code : impossible de connaître la version en ligne."; exit 1 ;;
+          esac
+          if [ "$version" = "$live" ]; then
+            publish=false
+            echo "::notice::Ludolog $version est déjà en ligne. Pour livrer, augmente <Version> et complète CHANGELOG.md."
+          elif [ "$(printf '%s\n' "$version" "$live" | sort -V | tail -1)" = "$version" ]; then
+            publish=true
+            echo "::notice::Livraison de Ludolog $version (en ligne : $live)."
+          else
+            echo "::error::La version $version est plus ancienne que celle en ligne ($live)."
+            exit 1
+          fi
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "publish=$publish" >> "$GITHUB_OUTPUT"
+
+      - name: Check secrets
+        if: steps.compare.outputs.publish == 'true'
+        env:
+          SSH_HOST: ${{ secrets.SSH_HOST }}
+          SSH_USER: ${{ secrets.SSH_USER }}
+          SSH_PRIVATE_KEY: ${{ secrets.SSH_PRIVATE_KEY }}
+          LUDOLOG_SIGNING_KEY: ${{ secrets.LUDOLOG_SIGNING_KEY }}
+        run: |
+          missing=0
+          for name in SSH_HOST SSH_USER SSH_PRIVATE_KEY LUDOLOG_SIGNING_KEY; do
+            if [ -z "${!name}" ]; then echo "::error::Secret manquant : $name"; missing=1; fi
+          done
+          exit $missing
+
+  build:
+    needs: check
+    if: needs.check.outputs.publish == 'true'
+    runs-on: windows-latest # WPF et Inno Setup demandent Windows
+    timeout-minutes: 20
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 11.0.x
+
+      - name: Build and sign
+        run: dotnet run --file tools/release.cs
+        env:
+          LUDOLOG_SIGNING_KEY: ${{ secrets.LUDOLOG_SIGNING_KEY }}
+
+      - name: Keep the release
+        uses: actions/upload-artifact@v4
+        with:
+          name: release
+          path: release/
+          if-no-files-found: error
+          retention-days: 30
+
+  deploy:
+    needs: [check, build]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Get the release
+        uses: actions/download-artifact@v4
+        with:
+          name: release
+          path: release/
+
+      # version.json annonce la mise à jour : il part seulement quand l'installateur est en place.
+      - name: Deploy installer via rsync
+        uses: burnett01/rsync-deployments@7.0.1
+        with:
+          switches: -avz --chmod=D755,F644 --exclude=version.json
+          path: release/
+          remote_path: /var/www/needaname/apps/ludolog/
+          remote_host: ${{ secrets.SSH_HOST }}
+          remote_user: ${{ secrets.SSH_USER }}
+          remote_key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Announce the version and remove old files
+        uses: burnett01/rsync-deployments@7.0.1
+        with:
+          switches: -avz --chmod=D755,F644 --delete-after
+          path: release/
+          remote_path: /var/www/needaname/apps/ludolog/
+          remote_host: ${{ secrets.SSH_HOST }}
+          remote_user: ${{ secrets.SSH_USER }}
+          remote_key: ${{ secrets.SSH_PRIVATE_KEY }}
+
+      - name: Check the site
+        env:
+          VERSION: ${{ needs.check.outputs.version }}
+        run: |
+          site=https://needaname.fr/apps/ludolog
+          curl -fsS "$site/version.json" -o live.json
+          test "$(jq -r .version live.json)" = "$VERSION"
+          curl -fsS "$site/$(jq -r .file live.json)" -o setup.exe
+          echo "$(jq -r .sha256 live.json | tr A-F a-f)  setup.exe" | sha256sum -c
+          curl -fsS -o /dev/null "$site/"

@@ -1,0 +1,9 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- Sert uniquement à télécharger le compilateur d'installateur. -->
+  <PropertyGroup>
+    <TargetFramework>net11.0</TargetFramework>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageDownload Include="Tools.InnoSetup" Version="[7.1.1]" />
+  </ItemGroup>
+</Project>

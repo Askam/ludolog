@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ludolog | needaname</title>
+  <meta name="description" content="Ludolog note tout seul les jeux auxquels tu joues sur PC, quand et combien de temps.">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@300;400;500;600;700&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/css/style.css">
+  <link rel="icon" type="image/x-icon" href="/favicon.ico">
+  <style>
+    .lu { max-width: 760px; margin: 0 auto; padding: 72px 24px 96px; }
+    .lu h2 { font-size: 20px; font-weight: 600; margin: 56px 0 12px; }
+    .lu p, .lu li { color: var(--sg-ink-soft); max-width: 62ch; }
+    .lu ul { padding-left: 20px; }
+    .lu li + li { margin-top: 6px; }
+    .lu .sg-btn { margin-top: 28px; }
+    .lu small { display: block; margin-top: 12px; color: var(--sg-muted); font-size: 14px; }
+  </style>
+</head>
+<body>
+  <header class="sg-header">
+    <nav class="sg-nav">
+      <a href="/" class="sg-brand"><span class="sg-brand-mark" aria-hidden="true"></span><span class="sg-brand-name">needaname</span></a>
+    </nav>
+  </header>
+  <main class="lu">
+    <h1 class="sg-h1">Ludolog</h1>
+    <p class="sg-lead">Le journal de tes jeux PC. Il remarque quand tu lances un jeu, compte ton temps et te demande une note à la fin.</p>
+    <a class="sg-btn sg-btn-primary" href="/apps/ludolog/{{file}}" download>Télécharger pour Windows</a>
+    <small>Version {{version}}, {{size}} Mo. Windows 10 ou 11, 64 bits. Gratuit, sans compte.</small>
+
+    <h2>Ce qu'il fait</h2>
+    <ul>
+      <li>Il reconnaît la plupart des jeux tout seul, et te demande en cas de doute.</li>
+      <li>Il garde l'historique de tes parties : quand, combien de temps, quelle note.</li>
+      <li>Il reste discret près de l'horloge. Les notifications se désactivent.</li>
+    </ul>
+
+    <h2>Tes données restent chez toi</h2>
+    <p>L'historique est enregistré sur ton PC et n'est jamais envoyé. Ludolog contacte ce site seulement pour savoir s'il existe une nouvelle version, quand tu ouvres sa fenêtre ou à ta demande. La vérification automatique se désactive dans les réglages.</p>
+
+    <h2>Si Windows affiche un avertissement</h2>
+    <p>Ludolog n'a pas de certificat payant, donc Windows peut indiquer que l'éditeur est inconnu. Si tu as téléchargé le fichier sur cette page, clique sur « Informations complémentaires », puis « Exécuter quand même ».</p>
+
+    <h2>Nouveautés de la version {{version}}</h2>
+    <ul>{{notes}}</ul>
+  </main>
+  <footer class="sg-footer">
+    <div class="sg-footer-inner">
+      <span class="sg-footer-copy">needaname</span>
+      <div class="sg-footer-links"><a href="/privacy.html">Confidentialité</a><a href="/mentions-legales.html">Mentions légales</a></div>
+    </div>
+  </footer>
+</body>
+</html>

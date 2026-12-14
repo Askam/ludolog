@@ -1,0 +1,10 @@
+bin/
+obj/
+dist/
+release/
+.vs/
+*.user
+
+# La clé de signature ne doit jamais entrer dans le dépôt (seule la clé publique y a sa place).
+*.pem
+!assets/update-key.pem
