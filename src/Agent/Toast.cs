@@ -89,7 +89,10 @@ sealed class Toast : Form
         Opacity = 0;
         Text = "Ludolog - notification";
 
-        var area = (window == 0 ? Screen.PrimaryScreen! : Screen.FromHandle(window)).WorkingArea;
+        // En fin de partie, la fenêtre du jeu est déjà détruite : Windows renvoie alors une zone vide, ce qui placerait
+        // la notification hors des écrans. On prend l'écran de la souris, celui où l'on vient de quitter le jeu.
+        var area = window == 0 ? Rectangle.Empty : Screen.FromHandle(window).WorkingArea;
+        if (area.IsEmpty) area = Screen.FromPoint(MousePosition).WorkingArea;
         Location = new Point(area.Right - 50, area.Bottom - 50); // d'abord le bon écran, pour lire son DPI
         _ = Handle;
         _scale = DeviceDpi / 96f;
